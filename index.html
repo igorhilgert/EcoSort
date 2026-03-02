@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="pt-br">
+  <head>
+    <meta charset="UTF-8" />
+    <title>EcoSort</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: Arial, sans-serif;
+        background: linear-gradient(180deg, #0f172a, #1e293b);
+        color: white;
+        overflow: hidden;
+      }
+
+      .screen {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        background: linear-gradient(180deg, #0f172a, #1e293b);
+        z-index: 10;
+      }
+
+      button {
+        padding: 12px 25px;
+        font-size: 18px;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        background: #22c55e;
+        color: white;
+        margin-top: 15px;
+      }
+
+      #hud {
+        display: flex;
+        justify-content: space-around;
+        padding: 10px;
+        font-size: 18px;
+      }
+
+      #gameArea {
+        position: relative;
+        height: 70vh;
+        overflow: hidden;
+      }
+
+      .item {
+        position: absolute;
+        font-size: 70px;
+        cursor: grab;
+        user-select: none;
+      }
+
+      #bins {
+        display: flex;
+        justify-content: space-around;
+        padding: 20px;
+      }
+
+      .bin {
+        position: relative;
+        width: 110px;
+        height: 120px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: bold;
+      }
+
+      .bin::before {
+        content: "";
+        position: absolute;
+        top: -15px;
+        width: 130px;
+        height: 20px;
+        background: inherit;
+        border-radius: 10px;
+      }
+
+      .paper {
+        background: #2563eb;
+      }
+      .glass {
+        background: #16a34a;
+      }
+      .plastic {
+        background: #dc2626;
+      }
+      .metal {
+        background: #facc15;
+        color: black;
+      }
+      .organic {
+        background: #78350f;
+      }
+
+      #message {
+        position: absolute;
+        top: 20%;
+        width: 100%;
+        text-align: center;
+        font-size: 22px;
+        font-weight: bold;
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="startScreen" class="screen">
+      <h1>🌱 EcoSort</h1>
+      <button onclick="startGame()">Iniciar</button>
+    </div>
+
+    <div id="endScreen" class="screen" style="display: none">
+      <h1>Fim de Jogo</h1>
+      <h2 id="finalScore"></h2>
+      <button onclick="restartGame()">Reiniciar</button>
+    </div>
+
+    <div id="gameContainer" style="display: none">
+      <div id="hud">
+        <div>Pontos: <span id="score">0</span></div>
+        <div>Tempo: <span id="time">180</span>s</div>
+      </div>
+
+      <div id="gameArea"></div>
+
+      <div id="bins">
+        <div class="bin paper" data-type="paper">PAPER</div>
+        <div class="bin glass" data-type="glass">GLASS</div>
+        <div class="bin plastic" data-type="plastic">PLASTIC</div>
+        <div class="bin metal" data-type="metal">METAL</div>
+        <div class="bin organic" data-type="organic">ORGANIC</div>
+      </div>
+
+      <div id="message"></div>
+    </div>
+
+    <script>
+      const trash = {
+        paper: [
+          { icon: "📄", name: "Folha de papel" },
+          { icon: "📰", name: "Jornal" },
+        ],
+        glass: [
+          { icon: "🍾", name: "Garrafa de vidro" },
+          { icon: "🫙", name: "Pote de vidro" },
+        ],
+        plastic: [
+          { icon: "🧴", name: "Frasco plástico" },
+          { icon: "🥤", name: "Garrafa PET" },
+        ],
+        metal: [
+          { icon: "🥫", name: "Lata" },
+          { icon: "🔩", name: "Parafuso" },
+        ],
+        organic: [
+          { icon: "🍌", name: "Casca de banana" },
+          { icon: "🍎", name: "Maçã" },
+        ],
+      };
+
+      let score, time, speed, items, lastTime, gameRunning;
+      const gameArea = document.getElementById("gameArea");
+      const message = document.getElementById("message");
+
+      function startGame() {
+        document.getElementById("startScreen").style.display = "none";
+        document.getElementById("gameContainer").style.display = "block";
+
+        score = 0;
+        time = 180;
+        speed = 60;
+        items = [];
+        lastTime = 0;
+        gameRunning = true;
+
+        updateHUD();
+        requestAnimationFrame(gameLoop);
+        spawnInterval = setInterval(spawn, 3000);
+        timerInterval = setInterval(updateTimer, 1000);
+      }
+
+      function restartGame() {
+        location.reload();
+      }
+
+      function playSound(type) {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.value = type === "correct" ? 600 : 200;
+        osc.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => osc.stop(), 150);
+      }
+
+      function showMessage(text, color) {
+        message.innerText = text;
+        message.style.color = color;
+        message.style.opacity = 1;
+        setTimeout(() => (message.style.opacity = 0), 1500);
+      }
+
+      function showFloating(text, x, y, color) {
+        const div = document.createElement("div");
+        div.innerText = text;
+        div.style.position = "absolute";
+        div.style.left = x + "px";
+        div.style.top = y + "px";
+        div.style.color = color;
+        div.style.fontWeight = "bold";
+        div.style.fontSize = "22px";
+        div.style.transition = "all 1s ease-out";
+        gameArea.appendChild(div);
+        setTimeout(() => {
+          div.style.top = y - 40 + "px";
+          div.style.opacity = "0";
+        }, 10);
+        setTimeout(() => div.remove(), 1000);
+      }
+
+      function spawn() {
+        if (!gameRunning) return;
+
+        const types = Object.keys(trash);
+        const type = types[Math.floor(Math.random() * types.length)];
+        const obj = trash[type][Math.floor(Math.random() * trash[type].length)];
+
+        const el = document.createElement("div");
+        el.className = "item";
+        el.innerText = obj.icon;
+        el.dataset.type = type;
+        el.dataset.name = obj.name;
+
+        el.x = Math.random() * (window.innerWidth - 60);
+        el.y = 0;
+        el.dragging = false;
+        el.wasDragged = false;
+
+        el.style.left = el.x + "px";
+        el.style.top = el.y + "px";
+
+        enableDrag(el);
+
+        gameArea.appendChild(el);
+        items.push(el);
+      }
+
+      function gameLoop(timestamp) {
+        if (!gameRunning) return;
+
+        if (!lastTime) lastTime = timestamp;
+        const delta = (timestamp - lastTime) / 1000;
+        lastTime = timestamp;
+
+        items.forEach((el) => {
+          if (!el.dragging) {
+            el.y += speed * delta;
+            el.style.top = el.y + "px";
+
+            if (el.y > gameArea.clientHeight - 60) {
+              if (!el.wasDragged) {
+                score -= 2;
+                playSound("wrong");
+                showFloating("-2", el.x, el.y, "#ef4444");
+                showMessage(
+                  `Você deixou passar ${el.dataset.name}.`,
+                  "#ef4444",
+                );
+              }
+              removeItem(el);
+              updateHUD();
+            }
+          }
+        });
+
+        requestAnimationFrame(gameLoop);
+      }
+
+      function removeItem(el) {
+        if (gameArea.contains(el)) gameArea.removeChild(el);
+        items = items.filter((i) => i !== el);
+      }
+
+      function enableDrag(el) {
+        let offsetX, offsetY;
+
+        function start(x, y) {
+          el.dragging = true;
+          el.wasDragged = true;
+          offsetX = x - el.getBoundingClientRect().left;
+          offsetY = y - el.getBoundingClientRect().top;
+        }
+
+        function move(x, y) {
+          if (!el.dragging) return;
+          el.x = x - offsetX;
+          el.y = y - offsetY;
+          el.style.left = el.x + "px";
+          el.style.top = el.y + "px";
+        }
+
+        function end() {
+          if (!el.dragging) return;
+          el.dragging = false;
+          checkDrop(el);
+        }
+
+        el.addEventListener("mousedown", (e) => start(e.clientX, e.clientY));
+        document.addEventListener("mousemove", (e) =>
+          move(e.clientX, e.clientY),
+        );
+        document.addEventListener("mouseup", end);
+
+        el.addEventListener("touchstart", (e) => {
+          const t = e.touches[0];
+          start(t.clientX, t.clientY);
+        });
+        document.addEventListener("touchmove", (e) => {
+          const t = e.touches[0];
+          move(t.clientX, t.clientY);
+        });
+        document.addEventListener("touchend", end);
+      }
+
+      function checkDrop(el) {
+        const itemRect = el.getBoundingClientRect();
+        let acertou = false;
+
+        document.querySelectorAll(".bin").forEach((bin) => {
+          const binRect = bin.getBoundingClientRect();
+
+          const colidiu =
+            itemRect.left < binRect.right &&
+            itemRect.right > binRect.left &&
+            itemRect.top < binRect.bottom &&
+            itemRect.bottom > binRect.top;
+
+          if (colidiu) {
+            if (el.dataset.type === bin.dataset.type) {
+              score += 5;
+              playSound("correct");
+              showFloating("+5", el.x, el.y, "#22c55e");
+              showMessage("Correto! ♻️", "#22c55e");
+            } else {
+              score -= 3;
+              playSound("wrong");
+              showFloating("-3", el.x, el.y, "#ef4444");
+              showMessage(
+                `${el.dataset.name} deve ir na lixeira ${el.dataset.type.toUpperCase()}.`,
+                "#ef4444",
+              );
+            }
+            acertou = true;
+          }
+        });
+
+        if (acertou) removeItem(el);
+
+        updateHUD();
+      }
+
+      function updateTimer() {
+        if (!gameRunning) return;
+
+        time--;
+
+        // AUMENTO PROGRESSIVO DA VELOCIDADE
+        speed += 4.5;
+
+        updateHUD();
+
+        if (time <= 0) {
+          endGame();
+        }
+      }
+
+      function updateHUD() {
+        document.getElementById("score").innerText = score;
+        document.getElementById("time").innerText = time;
+      }
+
+      function endGame() {
+        gameRunning = false;
+        clearInterval(spawnInterval);
+        clearInterval(timerInterval);
+
+        document.getElementById("gameContainer").style.display = "none";
+        document.getElementById("endScreen").style.display = "flex";
+        document.getElementById("finalScore").innerText = "Pontuação: " + score;
+      }
+    </script>
+  </body>
+</html>
